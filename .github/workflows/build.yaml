@@ -16,30 +16,13 @@ env:
 
 # Actions are pinned by commit SHA (tags can be moved); the comment gives the version.
 jobs:
-  build:
-    name: Run checks and build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Vet
-        run: make vet
-
-      - name: Test
-        run: make test
-
-      - name: Build
-        run: make
+  checks:
+    uses: ./.github/workflows/checks.yaml
 
   docker-build:
     runs-on: ubuntu-latest
     name: Build the docker image
-    needs: build # don't publish an image whose tests failed
+    needs: checks # nothing is published unless lint and every platform's tests pass
     permissions:
       contents: read
       packages: write   # push to ghcr.io
@@ -66,18 +49,3 @@ jobs:
 
       - name: Push
         run: docker push "ghcr.io/${REPO}:${TAG}"
-
-  format:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - run: go fmt ./...
-
-      - name: Verify No Differences after format
-        run: test -z "$(git diff)"
