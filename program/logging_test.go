@@ -159,6 +159,30 @@ func requireUTCMillis(t *testing.T, event map[string]any, field string) {
 	assert.Regexp(t, `\.\d{3}Z$`, s, "millisecond precision")
 }
 
+// TestTargets_NoLevelEventsGetALevel covers log.Log() and WithLevel(NoLevel): zerolog
+// writes no level field for them, but every JSON line must carry one, or collectors
+// that default stderr to "error" would misfile them.
+func TestTargets_NoLevelEventsGetALevel(t *testing.T) {
+	for name, schema := range targets {
+		t.Run(name, func(t *testing.T) {
+			isolateLogging(t)
+			var buf bytes.Buffer
+			o := LoggingOptions{LogLevel: "info", LogFormat: "json", LogTarget: name}
+			o.setup(&buf)
+
+			log.Log().Msg("no level")
+
+			var event map[string]any
+			require.NoError(t, json.Unmarshal(buf.Bytes(), &event), buf.String())
+			want := "info"
+			if schema.levelValue != nil {
+				want = schema.levelValue(zerolog.InfoLevel)
+			}
+			assert.Equal(t, want, event[schema.levelField], "level field %q in %v", schema.levelField, event)
+		})
+	}
+}
+
 // TestTargetsMatchFlagEnum keeps the --log-target enum and the targets map in step.
 func TestTargetsMatchFlagEnum(t *testing.T) {
 	field, ok := reflect.TypeOf(LoggingOptions{}).FieldByName("LogTarget")
