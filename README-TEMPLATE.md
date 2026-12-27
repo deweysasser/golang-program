@@ -9,8 +9,10 @@ Instead of setting up CLI parsing, logging, build systems, and Docker configurat
 you can clone this template and immediately start writing your actual program logic.
 
 [rust-program](https://github.com/deweysasser/rust-program) is the Rust counterpart. The two templates
-share flags, environment variables, log layouts (`--log-target`), exit codes and the release process,
-so deployments don't care which language a tool is written in. Changes to any of those belong in both.
+have the same logging flags and environment variables, `--log-target` layouts, exit codes and release
+process, so deployments configure them the same way. Rust additions: `--log-level` also accepts
+tracing directives (`info,my_crate::db=debug`) and falls back to `RUST_LOG`, and JSON logs carry the
+emitting module (`target`, or that target's equivalent field). Keep shared behavior in step: a change to it belongs in both.
 
 ## Features
 
