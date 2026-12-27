@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/alecthomas/kong"
+	"github.com/deweysasser/golang-program/stats"
 	"github.com/rs/zerolog"
 )
 
@@ -19,6 +20,8 @@ type HelloCmd struct {
 // Run greets Name on stdout. Logs go to stderr through the logger in ctx.
 func (c *HelloCmd) Run(ctx context.Context, kctx *kong.Context) error {
 	zerolog.Ctx(ctx).Debug().Str("name", c.Name).Msg("Greeting")
+	// Metrics go to whichever backends are on (--statsd, --prometheus, --otlp-metrics).
+	stats.Count("greetings", 1)
 	_, err := fmt.Fprintf(kctx.Stdout, "Hello, %s!\n", c.Name)
 	return err
 }

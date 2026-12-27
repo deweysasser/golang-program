@@ -15,6 +15,7 @@ import (
 // Options a Run method: kong runs every Run from the selected command up to the root.
 type Options struct {
 	LoggingOptions `embed:""`
+	StatsOptions   `embed:""`
 
 	Version kong.VersionFlag `help:"Show program version and exit."`
 
@@ -69,6 +70,13 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) (code in
 	kctx.BindTo(ctx, (*context.Context)(nil))
 
 	log.Debug().Str("version", version()).Str("command", kctx.Command()).Msg("Starting")
+
+	stopStats, err := options.startStats(ctx, parser.Model.Name)
+	if err != nil {
+		log.Error().Err(err).Msg("Starting metrics failed")
+		return ExitError
+	}
+	defer stopStats()
 
 	if err := kctx.Run(); err != nil {
 		log.Error().Err(err).Msg("Program failed")

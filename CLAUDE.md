@@ -71,10 +71,21 @@ kills) and calls `program.Main(ctx, os.Args[1:], os.Stdout, os.Stderr)`, then ex
   `--log-target` (generic, datadog, ecs, gcp, loki, otel, victoria) to a `logSchema` that
   sets zerolog's global field names and adds fields via a hook. Standard `log` output is
   redirected into zerolog.
+- **stats.go**: `StatsOptions` (`--statsd`, `--prometheus`, `--otlp-metrics`, `--stats-prefix`,
+  each with an env var). `Main` starts the enabled backends after parsing (failure exits 1)
+  and flushes them on return.
 - **version.go**: `Version` is set by the Makefile linker flag; `version()` falls back to
   build info for `go install`.
 
 Logs go to stderr, program output to stdout. Logging setup mutates zerolog package globals.
+
+### Stats package (stats/)
+
+`Count`/`Gauge`/`Observe`/`Since` fan out to the current backends, held in a package-global
+atomic pointer (empty = no-op). `Start` enables backends from a `Config` (all or none);
+`Running.Close` resets to none and flushes. Backends: statsd.go (buffered UDP, DogStatsD tags),
+prometheus.go (own registry and HTTP server; metrics created on first use, label set fixed then),
+otlp.go (OTel SDK, OTLP/HTTP, periodic reader). Tests touch the global, so they are not parallel.
 
 ### Build System
 
@@ -93,6 +104,7 @@ embedded during builds. Docker builds use a multi-stage process with distroless 
 
 - **alecthomas/kong**: CLI parsing with struct tags
 - **rs/zerolog**: structured logging
+- **prometheus/client_golang**, **go.opentelemetry.io/otel** (sdk/metric, otlpmetrichttp): metrics backends
 - **mattn/go-colorable**: Windows color terminal support
 - **mattn/go-isatty**: terminal detection
 
