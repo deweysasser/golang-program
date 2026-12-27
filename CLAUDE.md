@@ -60,7 +60,9 @@ kills) and calls `program.Main(ctx, os.Args[1:], os.Stdout, os.Stderr)`, then ex
   and commands (`cmd:""` fields). It must not have a `Run` method: kong runs every `Run`
   from the selected command up to the root. `Main` builds the parser with injected writers
   and a `kong.Exit` that panics with `exitCode` (recovered in `Main`), so it never calls
-  `os.Exit` and is fully testable. Parse errors go through `FatalIfErrorf` (exit 80).
+  `os.Exit` and is fully testable. Parse errors are reported on stderr only (not via
+  `FatalIfErrorf`, which prints usage to stdout). Exit codes are Unix: 0, 1 error, 2 usage,
+  128+N for signal N (computed in main.go `exitStatus`).
   `Main` binds `context.Context` carrying the logger.
 - **hello.go**: example command (`default:"withargs"`); template users replace it.
 - **logging.go**: `LoggingOptions` (`--log-level`, `-d/--debug`, `-q/--quiet`,
