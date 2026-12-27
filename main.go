@@ -2,39 +2,20 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/deweysasser/golang-program/program"
-	"github.com/rs/zerolog/log"
 )
 
 func main() {
+	// The first SIGINT/SIGTERM cancels the context so commands can clean up.
+	// stop() then restores default handling, so a second signal kills the process.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
 
-	var options program.Options
-
-	kongContext, err := options.Parse(os.Args[1:])
-
-	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
-	}
-
-	// Put the default logger in the background context so that it's available everywhere
-	ctx := log.Logger.WithContext(context.Background())
-
-	// Make sure the background context is accessible everywhere
-	kongContext.BindTo(ctx, (*context.Context)(nil))
-
-	// And make sure it's a binding as well
-	kongContext.Bind(log.Logger)
-
-	// And just in case anyone needs access to the full program options, bind those too
-	kongContext.Bind(options)
-
-	// This ends up calling options.Run()
-	if err := kongContext.Run(&options); err != nil {
-		log.Err(err).Msg("Program failed")
-		os.Exit(1)
-	}
+	code := program.Main(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
 }

@@ -1,96 +1,66 @@
 package program
 
 import (
-	"fmt"
+	"context"
 	"io"
-	"os"
-	"runtime"
 
 	"github.com/alecthomas/kong"
-	"github.com/mattn/go-colorable"
-	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 )
 
-var exitFunc = os.Exit
-
-// Options is the structure of program options
+// Options is the root of the command line.
+//
+// Add commands as fields tagged `cmd:""`, each with its own Run method. Don't give
+// Options a Run method: kong runs every Run from the selected command up to the root.
 type Options struct {
-	Version bool `help:"Show program version"`
-	// VersionCmd VersionCmd `name:"version" cmd:"" help:"show program version"`
+	LoggingOptions `embed:""`
 
-	Debug        bool   `group:"Info" help:"Show debugging information"`
-	OutputFormat string `group:"Info" enum:"auto,jsonl,terminal" default:"auto" help:"How to show program output (auto|terminal|jsonl)"`
-	Quiet        bool   `group:"Info" help:"Be less verbose than usual"`
+	Version kong.VersionFlag `help:"Show program version and exit."`
+
+	Hello HelloCmd `cmd:"" default:"withargs" help:"Say hello (example command: replace with your own)."`
 }
 
-// Parse calls the CLI parsing routines
-func (program *Options) Parse(args []string) (*kong.Context, error) {
-	parser, err := kong.New(program,
+// exitCode carries kong's requested exit status out of the parser; see Main.
+type exitCode int
+
+// Main parses args and runs the selected command, returning the process exit code.
+//
+// Program output goes to stdout, logs to stderr. ctx is passed to commands, so
+// cancelling it (main does so on SIGINT/SIGTERM) asks them to stop.
+func Main(ctx context.Context, args []string, stdout, stderr io.Writer) (code int) {
+	// kong calls Exit for --help, --version and parse errors, then carries on parsing
+	// if Exit returns. Unwind to here instead, so Main never calls os.Exit itself.
+	defer func() {
+		if r := recover(); r != nil {
+			c, ok := r.(exitCode)
+			if !ok {
+				panic(r)
+			}
+			code = int(c)
+		}
+	}()
+
+	var options Options
+	parser := kong.Must(&options,
+		kong.Description("A Go CLI program."),
+		kong.Vars{"version": version()},
+		kong.Writers(stdout, stderr),
+		kong.Exit(func(c int) { panic(exitCode(c)) }),
 		kong.ShortUsageOnError(),
-		// kong.Description("Brief Program Summary"),
 	)
 
-	if err != nil {
-		fmt.Println(err)
-		return nil, err
+	kctx, err := parser.Parse(args)
+	parser.FatalIfErrorf(err)
+
+	// Logging is configured by LoggingOptions.AfterApply during Parse.
+	ctx = log.Logger.WithContext(ctx)
+	kctx.BindTo(ctx, (*context.Context)(nil))
+
+	log.Debug().Str("version", version()).Str("command", kctx.Command()).Msg("Starting")
+
+	if err := kctx.Run(); err != nil {
+		log.Error().Err(err).Msg("Program failed")
+		return 1
 	}
-
-	return parser.Parse(args)
-}
-
-// Run runs the program.  Note that you can specify any argument types as long as they're bound.
-// Useful arguments might be context.Context, log.Logger, Options
-func (program *Options) Run() error {
-	return nil
-}
-
-// AfterApply runs after the options are parsed but before anything runs
-func (program *Options) AfterApply() error {
-	program.initLogging()
-	return nil
-}
-
-func (program *Options) initLogging() {
-	if program.Version {
-		fmt.Println(Version)
-		exitFunc(0)
-	}
-
-	switch {
-	case program.Debug:
-		zerolog.SetGlobalLevel(zerolog.DebugLevel)
-	case program.Quiet:
-		zerolog.SetGlobalLevel(zerolog.WarnLevel)
-	default:
-		zerolog.SetGlobalLevel(zerolog.InfoLevel)
-	}
-
-	var out io.Writer = os.Stdout
-
-	if os.Getenv("TERM") == "" && runtime.GOOS == "windows" {
-		out = colorable.NewColorableStdout()
-	}
-
-	if program.OutputFormat == "terminal" ||
-		(program.OutputFormat == "auto" && isTerminal(os.Stdout)) {
-		log.Logger = log.Output(zerolog.ConsoleWriter{Out: out})
-	} else {
-		log.Logger = log.Output(out)
-	}
-
-	log.Logger.Debug().
-		Str("version", Version).
-		Str("program", os.Args[0]).
-		Msg("Starting")
-}
-
-// isTerminal returns true if the file given points to a character device (i.e. a terminal)
-func isTerminal(file *os.File) bool {
-	if fileInfo, err := file.Stat(); err != nil {
-		log.Err(err).Msg("Error running stat")
-		return false
-	} else {
-		return (fileInfo.Mode() & os.ModeCharDevice) != 0
-	}
+	return 0
 }

@@ -7,6 +7,9 @@ repos:
       - id: go-sec-mod
       - id: go-staticcheck-mod
       - id: go-critic
+        # sloppyTypeAssert misfires on every interface-to-concrete assertion when
+        # go.mod says go 1.27 (gocritic bug); re-enable once gocritic is fixed.
+        args: [-disable=sloppyTypeAssert]
 
 - repo: https://github.com/deweysasser/conventional-pre-commit
   rev: v1.2.1

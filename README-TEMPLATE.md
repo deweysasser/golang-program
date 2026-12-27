@@ -11,14 +11,14 @@ you can clone this template and immediately start writing your actual program lo
 ## Features
 
 - **CLI Argument Parsing** - Using [Kong](https://github.com/alecthomas/kong) with struct tags for clean, declarative CLI definitions
-- **Structured Logging** - [Zerolog](https://github.com/rs/zerolog) with automatic format detection (human-readable terminal output or JSON)
+- **Structured Logging** - [Zerolog](https://github.com/rs/zerolog) on stderr: human-readable in a terminal, JSON elsewhere, with field layouts for Datadog, Elastic (ECS), Google Cloud, Loki, OpenTelemetry and VictoriaLogs
 - **Version Management** - Automatic version embedding from git tags via linker flags
 - **Build System** - Makefile with targets for building, testing, packaging, and Docker images
 - **Cross-Platform** - Windows and Unix support with proper color terminal handling
 - **Docker Support** - Multi-stage builds using distroless base images
-- **Testing Setup** - Example tests with testify, output capturing, and function mocking
-- **Logging Levels** - Debug, Info, and Quiet modes built-in
-- **Context Integration** - Logger and options available throughout the application via dependency injection
+- **Testing Setup** - `program.Main` takes its args and writers as parameters, so tests run the whole CLI in-process
+- **Graceful Shutdown** - SIGINT/SIGTERM cancel the `context.Context` passed to commands
+- **Context Integration** - Logger carried in the context; command `Run` methods get dependencies injected by Kong
 
 ## Getting Started
 
@@ -48,53 +48,46 @@ you can clone this template and immediately start writing your actual program lo
 
 ### Adding Your Program Logic
 
-The main program logic goes in `program/program.go`:
+Commands live in `program/`. The template ships one example, `HelloCmd` in `program/hello.go`,
+which runs when no command is named. Replace it with your own:
 
 ```go
-func (program *Options) Run() error {
-    // Your program logic here
-    log.Info().Msg("Hello from your program!")
+type ProcessCmd struct {
+    Input   string        `arg:"" type:"existingfile" help:"File to process."`
+    Timeout time.Duration `default:"30s" help:"Give up after this long."`
+}
+
+func (c *ProcessCmd) Run(ctx context.Context, kctx *kong.Context) error {
+    logger := zerolog.Ctx(ctx)          // logs go to stderr
+    logger.Info().Str("input", c.Input).Msg("Processing")
+    fmt.Fprintln(kctx.Stdout, "done")   // program output goes to stdout
     return nil
 }
 ```
 
-### Adding CLI Options
-
-Add fields to the `Options` struct in `program/program.go`:
+and register it in `Options` in `program/program.go`:
 
 ```go
 type Options struct {
-    Version bool `help:"Show program version"`
+    LoggingOptions `embed:""`
+    Version kong.VersionFlag `help:"Show program version and exit."`
 
-    Debug        bool   `group:"Info" help:"Show debugging information"`
-    OutputFormat string `group:"Info" enum:"auto,jsonl,terminal" default:"auto" help:"How to show program output"`
-    Quiet        bool   `group:"Info" help:"Be less verbose than usual"`
-
-    // Add your options here:
-    InputFile  string   `arg:"" help:"Input file to process"`
-    Timeout    int      `help:"Timeout in seconds" default:"30"`
-    Verbose    bool     `short:"v" help:"Verbose output"`
+    Process ProcessCmd `cmd:"" default:"withargs" help:"Process a file."`
 }
 ```
 
-### Using Dependency Injection
+- `default:"withargs"` makes a command run when none is named; drop it once you have several.
+- Don't add a `Run` method to `Options`. Kong calls every `Run` from the selected command up
+  to the root, so a root `Run` would also run after every command.
+- Watch `ctx.Done()` in long-running work: it is cancelled on SIGINT/SIGTERM. A second signal
+  kills the process.
 
-Any function you call from `Run()` can receive bound types as arguments:
+### Dependency Injection
 
-```go
-func (program *Options) Run(ctx context.Context, logger zerolog.Logger) error {
-    logger.Info().Msg("Logger is automatically injected")
-
-    // Call other functions with injected dependencies
-    return doWork(ctx, logger, program)
-}
-
-func doWork(ctx context.Context, logger zerolog.Logger, opts *Options) error {
-    logger.Debug().Str("input", opts.InputFile).Msg("Processing file")
-    // Your logic here
-    return nil
-}
-```
+Kong injects `Run` parameters by type. `Main` binds `context.Context` (carrying the logger),
+and Kong supplies `*kong.Context` (for `Stdout`, `Stderr` and the parsed command line) and
+pointers to the parsed command structs, including `*Options`. Bind more in `Main` with
+`kctx.Bind(...)` or `kctx.BindTo(...)`.
 
 ### Keeping up to date with this template
 
@@ -134,7 +127,10 @@ make                    # Uses git describe --tags --always --dirty
 
 ## Testing
 
-Tests are in `program/program_test.go`. Run with:
+`program.Main(ctx, args, stdout, stderr)` returns the exit code instead of exiting, so tests
+run the whole CLI in-process and inspect its output (see `program/program_test.go`).
+Logging tests change process-wide zerolog settings; call `isolateLogging(t)` and don't run
+them in parallel. Run with:
 ```bash
 make test
 go test -v ./...                    # All tests with verbose output
@@ -176,32 +172,55 @@ The release workflow handles everything automatically — building binaries, cre
 
 ## Logging
 
-The program automatically detects terminal output and formats logs accordingly:
+Logs go to **stderr**; stdout is left for program output. Every flag has an environment
+variable, so a deployment can set logging once for all programs.
 
-**Terminal output (human-readable):**
+| Flag | Env | Default | |
+|---|---|---|---|
+| `--log-level` | `LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error` |
+| `-d`, `--debug` | | | Shorthand for `--log-level=debug` |
+| `-q`, `--quiet` | | | Shorthand for `--log-level=warn` |
+| `--log-format` | `LOG_FORMAT` | `auto` | `console` in a terminal, `json` otherwise |
+| `--log-target` | `LOG_TARGET` | `generic` | JSON field layout, below |
+
+**Console** (stderr is a terminal):
 ```
-2:04PM INF Starting version=v1.0.0 program=./myapp
+3:45PM DBG Starting command=hello version=v1.0.0
 ```
 
-**JSON output (when piped or `--output-format=jsonl`):**
+**JSON** (anything else). Timestamps are UTC with millisecond precision. Because every line is
+structured and carries its level, collectors that treat stderr as errors (Datadog, Google
+Cloud) use the level field instead. Output from Go's standard `log` package is routed
+through zerolog, so dependencies that use it emit JSON too.
+
+| `--log-target` | Time | Level | Message | Error | Notes |
+|---|---|---|---|---|---|
+| `generic` | `timestamp`, `time` | `level`, `severity` | `message` | `error` | Works with systems that detect fields: Datadog, Google Cloud, Loki/Grafana, CloudWatch |
+| `datadog` | `timestamp` | `status` | `message` | `error.message` | Datadog reserved and standard attributes |
+| `ecs` | `@timestamp` | `log.level` | `message` | `error.message` | Elastic Common Schema; adds `ecs.version` |
+| `gcp` | `time` | `severity` | `message` | `error` | Cloud Logging special fields |
+| `loki` | `timestamp` | `level` | `message` | `error` | Minimal; Grafana detects `level` |
+| `otel` | `timestamp` | `severity_text`, `severity_number` | `body` | `exception.message` | OpenTelemetry log data model names; map them in the collector's `filelog` receiver |
+| `victoria` | `_time` | `level` | `_msg` | `error` | VictoriaLogs native fields; no `_time_field`/`_msg_field` needed |
+
 ```json
-{"level":"info","time":"2025-11-11T14:04:00Z","message":"Starting","version":"v1.0.0"}
+{"level":"info","command":"hello","timestamp":"2026-01-02T15:04:05.000Z","time":"2026-01-02T15:04:05.000Z","severity":"INFO","message":"Starting"}
 ```
 
-Control logging levels:
-- `--debug` - Show debug messages
-- `--quiet` - Only show warnings and errors
-- Default - Show info level and above
+Log messages and field names are written as-is in console format, so keep them constant and
+put untrusted data in field values, which are quoted.
 
 ## Project Structure
 
 ```
 .
-├── main.go                    # Entry point, sets up Kong and context
+├── main.go                    # Entry point: signal handling, calls program.Main
 ├── program/
-│   ├── program.go            # Options struct and Run() implementation
-│   ├── program_test.go       # Tests
-│   └── version.go            # Version variable (set at build time)
+│   ├── program.go            # Options (root of the CLI) and Main
+│   ├── hello.go              # Example command: replace with your own
+│   ├── logging.go            # Logging flags and log-target layouts
+│   ├── version.go            # Version variable (set at build time)
+│   └── *_test.go             # Tests
 ├── Makefile                   # Build targets
 ├── Dockerfile                 # Multi-stage Docker build
 └── go.mod                     # Dependencies
@@ -213,6 +232,7 @@ Control logging levels:
 - [Zerolog](https://github.com/rs/zerolog) - Fast, structured logging
 - [Testify](https://github.com/stretchr/testify) - Testing assertions
 - [go-colorable](https://github.com/mattn/go-colorable) - Cross-platform colored output
+- [go-isatty](https://github.com/mattn/go-isatty) - Terminal detection
 
 ## License
 
