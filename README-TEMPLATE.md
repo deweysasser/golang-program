@@ -145,13 +145,15 @@ go test -v ./... -run TestName      # Single test
 
 ## CI/CD and Releases
 
-This project includes three GitHub Actions workflows:
+This project includes three GitHub Actions workflows. Actions are pinned by commit SHA,
+downloaded tools are verified by checksum, and each job's token has only the permissions it needs.
 
 ### Build (`.github/workflows/build.yaml`)
 
 Runs on every push to any branch:
 - Runs `go vet`, tests, and builds the binary
-- Builds and pushes a Docker image to GHCR tagged with the branch name
+- After the checks pass, builds and pushes a Docker image to GHCR tagged `branch-<name>`, so
+  branch builds can't overwrite release tags
 - Checks code formatting with `go fmt`
 
 ### Test on All Platforms (`.github/workflows/test-multiplatform.yaml`)
@@ -162,9 +164,14 @@ Runs on pull requests and manual dispatch:
 ### Release (`.github/workflows/release.yml`)
 
 Triggered by pushing a `v*` tag:
+- First rejects tags that aren't versions (`v1.2.3`, `v1.2.3-rc.1`); nothing is built or published for them
 - Builds cross-platform binaries (linux/darwin/windows x amd64/arm64) and packages them as zip files
-- Builds and pushes a Docker image to GHCR tagged with the version and `latest`
-- Generates a changelog and creates a GitHub Release with the zip artifacts
+- After the tests pass, builds and pushes a Docker image to GHCR tagged with the version and, for
+  non-prerelease tags, `latest` and `stable`
+- Generates release notes for the tagged version from Conventional Commits and creates a GitHub
+  Release with the zip artifacts (a draft prerelease for `-rc.` tags)
+
+The Docker image is a static binary on `gcr.io/distroless/static:nonroot`: no shell, non-root user.
 
 ### Creating a Release
 
