@@ -53,6 +53,7 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) (code in
 	parser := kong.Must(&options,
 		kong.Description("A Go CLI program."),
 		kong.Vars{"version": version()},
+		statsVars,
 		kong.Writers(stdout, stderr),
 		kong.Exit(func(c int) { panic(exitCode(c)) }),
 	)

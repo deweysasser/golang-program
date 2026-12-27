@@ -230,10 +230,17 @@ defer stats.Since("job.duration", time.Now()) // a histogram, in seconds
 
 | Flag | Env | Backend |
 |---|---|---|
-| `--statsd=HOST:PORT` | `STATSD_ADDR` | StatsD over UDP, DogStatsD tags (`name:1\|c\|#queue:fast`) |
-| `--prometheus=ADDR` | `PROMETHEUS_LISTEN` | Serves `/metrics` on `ADDR` (e.g. `:9090`). For long-running programs |
+| `--statsd[=HOST[:PORT]]` | `STATSD_ADDR` | StatsD over UDP, DogStatsD tags (`name:1\|c\|#queue:fast`); default `localhost:8125` |
+| `--prometheus[=[HOST:]PORT]` | `PROMETHEUS_LISTEN` | Serves `/metrics`; default `:9464`. For long-running programs |
 | `--otlp-metrics=URL` | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | OTLP/HTTP, e.g. `http://localhost:4318/v1/metrics` |
 | `--stats-prefix=PREFIX` | `STATS_PREFIX` | Prefix for every name; default the program name |
+
+`--statsd` and `--prometheus` work bare, with the conventional address, or with a value after
+`=` (`--statsd=metrics-host`, `--prometheus=9100`); a missing host or port is filled from the
+default. Their env vars take the same values or `true`/`false` (`STATSD_ADDR=true`).
+8125 is the port every StatsD daemon and agent listens on. Prometheus has no default port for
+applications (its own server uses 9090), so 9464, the port of OpenTelemetry's Prometheus
+exporter, is used.
 
 - Nothing is sent and no port is opened unless a switch is set. Each one that is set runs alongside the others.
 - If a backend can't start (port in use, bad URL), the program exits 1 before running the command.
