@@ -38,9 +38,10 @@ func TestMain_ParseErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			code, stdout, stderr := runMain(t, tt.args...)
 
-			assert.Equal(t, 80, code, "kong's usage error exit code")
+			assert.Equal(t, ExitUsage, code)
 			assert.Contains(t, stderr, tt.want)
-			assert.NotContains(t, stdout, "Hello", "command must not run")
+			assert.Contains(t, stderr, "--help' for usage")
+			assert.Empty(t, stdout, "usage errors go only to stderr, and the command must not run")
 		})
 	}
 }

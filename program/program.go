@@ -2,6 +2,7 @@ package program
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/alecthomas/kong"
@@ -19,6 +20,13 @@ type Options struct {
 
 	Hello HelloCmd `cmd:"" default:"withargs" help:"Say hello (example command: replace with your own)."`
 }
+
+// Exit codes follow Unix conventions. main adds 128+N when stopped by signal N.
+const (
+	ExitOK    = 0 // success
+	ExitError = 1 // the command failed
+	ExitUsage = 2 // the command line was invalid
+)
 
 // exitCode carries kong's requested exit status out of the parser; see Main.
 type exitCode int
@@ -46,11 +54,15 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) (code in
 		kong.Vars{"version": version()},
 		kong.Writers(stdout, stderr),
 		kong.Exit(func(c int) { panic(exitCode(c)) }),
-		kong.ShortUsageOnError(),
 	)
 
 	kctx, err := parser.Parse(args)
-	parser.FatalIfErrorf(err)
+	if err != nil {
+		// Report on stderr only; kong's FatalIfErrorf would print usage to stdout.
+		parser.Errorf("%s", err)
+		_, _ = fmt.Fprintf(stderr, "Run '%s --help' for usage.\n", parser.Model.Name)
+		return ExitUsage
+	}
 
 	// Logging is configured by LoggingOptions.AfterApply during Parse.
 	ctx = log.Logger.WithContext(ctx)
@@ -60,7 +72,7 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) (code in
 
 	if err := kctx.Run(); err != nil {
 		log.Error().Err(err).Msg("Program failed")
-		return 1
+		return ExitError
 	}
-	return 0
+	return ExitOK
 }

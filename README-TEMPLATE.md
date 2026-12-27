@@ -82,6 +82,12 @@ type Options struct {
 - Watch `ctx.Done()` in long-running work: it is cancelled on SIGINT/SIGTERM. A second signal
   kills the process.
 
+### Exit Codes
+
+Unix conventions: `0` success, `1` the command returned an error, `2` invalid command line
+(message on stderr, nothing on stdout), `128+N` when signal N interrupted a command that then
+failed (`130` for Ctrl-C, `143` for SIGTERM). Use `program.ExitOK`, `ExitError` and `ExitUsage`.
+
 ### Dependency Injection
 
 Kong injects `Run` parameters by type. `Main` binds `context.Context` (carrying the logger),
