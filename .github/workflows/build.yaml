@@ -4,6 +4,13 @@ on:
       - "**"
 
 name: Build
+
+# Least privilege by default: the token is read-only unless a job asks for more.
+# Set explicitly so repos whose default workflow token is read-only (the default
+# for new repos) and repos with write defaults behave the same.
+permissions:
+  contents: read
+
 env:
   REPO: ${{github.repository}}
 
@@ -31,6 +38,9 @@ jobs:
   docker-build:
     runs-on: ubuntu-latest
     name: Build the docker image
+    permissions:
+      contents: read
+      packages: write   # push to ghcr.io
     env:
       TAG: ${{ github.ref_name }}
     steps:
