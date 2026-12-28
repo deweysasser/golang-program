@@ -138,7 +138,10 @@ func (s *logSchema) apply() {
 // Run implements zerolog.Hook: it adds the timestamp fields and any extras to each event.
 func (s *logSchema) Run(e *zerolog.Event, l zerolog.Level, _ string) {
 	if l == zerolog.NoLevel {
+		// zerolog writes no level field for log.Log() or WithLevel(NoLevel). Every
+		// JSON line needs one, or collectors that default stderr to "error" misfile it.
 		l = zerolog.InfoLevel
+		e.Str(s.levelField, zerolog.LevelFieldMarshalFunc(l))
 	}
 	t := zerolog.TimestampFunc()
 	for _, name := range s.timeFields {

@@ -8,6 +8,12 @@ This is a template project that provides all the boilerplate needed to quickly b
 Instead of setting up CLI parsing, logging, build systems, and Docker configurations from scratch, 
 you can clone this template and immediately start writing your actual program logic.
 
+[rust-program](https://github.com/deweysasser/rust-program) is the Rust counterpart. The two templates
+have the same logging flags and environment variables, `--log-target` layouts, exit codes and release
+process, so deployments configure them the same way. Rust additions: `--log-level` also accepts
+tracing directives (`info,my_crate::db=debug`) and falls back to `RUST_LOG`, and JSON logs carry the
+emitting module (`target`, or that target's equivalent field). Keep shared behavior in step: a change to it belongs in both.
+
 ## Features
 
 - **CLI Argument Parsing** - Using [Kong](https://github.com/alecthomas/kong) with struct tags for clean, declarative CLI definitions
