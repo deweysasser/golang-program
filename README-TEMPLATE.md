@@ -18,6 +18,7 @@ emitting module (`target`, or that target's equivalent field). Keep shared behav
 
 - **CLI Argument Parsing** - Using [Kong](https://github.com/alecthomas/kong) with struct tags for clean, declarative CLI definitions
 - **Structured Logging** - [Zerolog](https://github.com/rs/zerolog) on stderr: human-readable in a terminal, JSON elsewhere, with field layouts for Datadog, Elastic (ECS), Google Cloud, Loki, OpenTelemetry and VictoriaLogs
+- **Metrics** - One API (`stats.Count`, `Gauge`, `Observe`) sending to StatsD, Prometheus and OpenTelemetry (OTLP), each off until its switch is set, any number at once
 - **Version Management** - Automatic version embedding from git tags via linker flags
 - **Build System** - Makefile with targets for building, testing, packaging, and Docker images
 - **Cross-Platform** - Windows and Unix support with proper color terminal handling
@@ -231,6 +232,42 @@ through zerolog, so dependencies that use it emit JSON too.
 Log messages and field names are written as-is in console format, so keep them constant and
 put untrusted data in field values, which are quoted.
 
+## Metrics
+
+Record metrics with the `stats` package. Every backend that is on receives every measurement;
+with none on, the calls do nothing.
+Counters only go up: a negative `Count` is dropped with a warning (use a gauge).
+
+```go
+stats.Count("jobs.done", 1, stats.T("queue", q))
+stats.Gauge("queue.depth", float64(n))
+defer stats.Since("job.duration", time.Now()) // a histogram, in seconds
+```
+
+| Flag | Env | Backend |
+|---|---|---|
+| `--statsd[=HOST[:PORT]]` | `STATSD_ADDR` | StatsD over UDP, DogStatsD tags (`name:1\|c\|#queue:fast`); default `localhost:8125` |
+| `--prometheus[=[HOST:]PORT]` | `PROMETHEUS_LISTEN` | Serves `/metrics`; default `:9464`. For long-running programs |
+| `--otlp-metrics=URL` | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | OTLP/HTTP, e.g. `http://localhost:4318/v1/metrics` |
+| `--stats-prefix=PREFIX` | `STATS_PREFIX` | Prefix for every name; default the program name |
+
+`--statsd` and `--prometheus` work bare, with the conventional address, or with a value after
+`=` (`--statsd=metrics-host`, `--prometheus=9100`); a missing host or port is filled from the
+default. Their env vars take the same values or `true`/`false` (`STATSD_ADDR=true`).
+8125 is the port every StatsD daemon and agent listens on. Prometheus has no default port for
+applications (its own server uses 9090), so 9464, the port of OpenTelemetry's Prometheus
+exporter, is used.
+
+- Nothing is sent and no port is opened unless a switch is set. Each one that is set runs alongside the others.
+- If a backend can't start (port in use, bad URL), the program exits 1 before running the command.
+- StatsD and OTLP are buffered and flushed on exit, so short-lived programs still deliver.
+  OTLP also exports every `OTEL_METRIC_EXPORT_INTERVAL` (default 60s), and honors the standard
+  `OTEL_EXPORTER_OTLP_*` variables (headers, TLS, compression) and `OTEL_SERVICE_NAME`/`OTEL_RESOURCE_ATTRIBUTES`.
+- Names are dot-separated and prefixed: `golang-program.jobs.done` in StatsD and OTLP,
+  `golang_program_jobs_done_total` in Prometheus (counters get `_total`).
+- Prometheus fixes a metric's labels at first use; later uses of that name with other tag keys are dropped, with a warning.
+- Keep tag values low-cardinality: each distinct value is a separate series.
+
 ## Project Structure
 
 ```
@@ -240,8 +277,10 @@ put untrusted data in field values, which are quoted.
 │   ├── program.go            # Options (root of the CLI) and Main
 │   ├── hello.go              # Example command: replace with your own
 │   ├── logging.go            # Logging flags and log-target layouts
+│   ├── stats.go              # Metrics flags
 │   ├── version.go            # Version variable (set at build time)
 │   └── *_test.go             # Tests
+├── stats/                     # Metrics API and the StatsD, Prometheus and OTLP backends
 ├── Makefile                   # Build targets
 ├── Dockerfile                 # Multi-stage Docker build
 └── go.mod                     # Dependencies
@@ -251,6 +290,8 @@ put untrusted data in field values, which are quoted.
 
 - [Kong](https://github.com/alecthomas/kong) - Command-line parser with struct tags
 - [Zerolog](https://github.com/rs/zerolog) - Fast, structured logging
+- [Prometheus client](https://github.com/prometheus/client_golang) - Prometheus `/metrics`
+- [OpenTelemetry Go](https://github.com/open-telemetry/opentelemetry-go) - OTLP metrics export
 - [Testify](https://github.com/stretchr/testify) - Testing assertions
 - [go-colorable](https://github.com/mattn/go-colorable) - Cross-platform colored output
 - [go-isatty](https://github.com/mattn/go-isatty) - Terminal detection
