@@ -157,7 +157,7 @@ downloaded tools are verified by checksum, and each job's token has only the per
 
 ### Checks (`.github/workflows/checks.yaml`)
 
-Runs on pull requests (including from forks), is called by Build and Release, and can be run on demand:
+Runs on pull requests from forks (a same-repo branch is already checked by Build), is called by Build and Release, and can be run on demand:
 - Checks formatting (`gofmt`), runs `make vet` and builds the binary
 - Runs the tests on Linux, macOS, and Windows
 
