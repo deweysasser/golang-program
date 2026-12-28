@@ -116,7 +116,7 @@ func Start(ctx context.Context, cfg Config) (*Running, error) {
 	var err error
 	if cfg.StatsD != "" {
 		var s sink
-		if s, err = newStatsD(cfg.StatsD, cfg.Prefix); err == nil {
+		if s, err = newStatsD(ctx, cfg.StatsD, cfg.Prefix); err == nil {
 			r.sinks = append(r.sinks, s)
 		}
 	}

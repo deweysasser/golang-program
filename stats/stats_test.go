@@ -112,6 +112,19 @@ func TestStatsD(t *testing.T) {
 	}, lines())
 }
 
+// Resolving the StatsD host honors Start's context, so a stalled lookup can be
+// interrupted.
+func TestStatsD_DialHonorsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	r, err := Start(ctx, Config{StatsD: "statsd.example.com:8125"})
+	require.Error(t, err)
+	assert.Nil(t, r)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Less(t, time.Since(start), time.Second)
+}
+
 func TestStatsD_EscapesDelimiters(t *testing.T) {
 	assert.Equal(t, "a_b_c_d_e_f_g", statsdName("a:b|c@d#e,f g"))
 }
