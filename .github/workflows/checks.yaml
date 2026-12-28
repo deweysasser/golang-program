@@ -1,6 +1,8 @@
 # Lint and tests on every platform. Build and Release call this, and nothing is
 # published unless it passes. Run it on demand from the Actions tab.
 on:
+  # Pull requests, including from forks (whose pushes don't run Build here).
+  pull_request:
   workflow_call:
   workflow_dispatch:
 
