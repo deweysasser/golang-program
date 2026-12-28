@@ -126,6 +126,44 @@ func TestStatsD_SplitsPackets(t *testing.T) {
 	assert.Eventually(t, func() bool { return len(lines()) == 200 }, 2*time.Second, 10*time.Millisecond)
 }
 
+func TestStatsD_DropsLineTooLongForAPacket(t *testing.T) {
+	addr, lines := udpListener(t)
+	r, err := Start(context.Background(), Config{StatsD: addr})
+	require.NoError(t, err)
+	Count(strings.Repeat("x", statsdMaxPacket), 1)
+	Count("short", 1)
+	require.NoError(t, r.Close(context.Background()))
+	assert.Eventually(t, func() bool { return len(lines()) >= 1 }, 2*time.Second, 10*time.Millisecond)
+	assert.Equal(t, []string{"short:1|c"}, lines())
+}
+
+func TestCount_DropsNegative(t *testing.T) {
+	addr, lines := udpListener(t)
+	r, err := Start(context.Background(), Config{StatsD: addr, Prometheus: "127.0.0.1:0"})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Close(context.Background()) })
+	Count("hits", 2)
+	Count("hits", -1) // would panic in Prometheus
+	assert.Contains(t, scrape(t, r.PrometheusAddr()), "hits_total 2")
+	require.NoError(t, r.Close(context.Background()))
+	assert.Eventually(t, func() bool { return len(lines()) >= 1 }, 2*time.Second, 10*time.Millisecond)
+	assert.Equal(t, []string{"hits:2|c"}, lines())
+}
+
+func TestClose_LeavesANewerStartCurrent(t *testing.T) {
+	addr, lines := udpListener(t)
+	old, err := Start(context.Background(), Config{Prometheus: "127.0.0.1:0"})
+	require.NoError(t, err)
+	r, err := Start(context.Background(), Config{StatsD: addr})
+	require.NoError(t, err)
+	require.NoError(t, old.Close(context.Background()))
+	Count("after", 1)
+	require.NoError(t, r.Close(context.Background()))
+	assert.Eventually(t, func() bool { return len(lines()) >= 1 }, 2*time.Second, 10*time.Millisecond)
+	assert.Equal(t, []string{"after:1|c"}, lines())
+	assert.Empty(t, *current.Load())
+}
+
 func TestPrometheus(t *testing.T) {
 	r, err := Start(context.Background(), Config{Prefix: "my-app", Prometheus: "127.0.0.1:0"})
 	require.NoError(t, err)

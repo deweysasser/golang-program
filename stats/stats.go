@@ -22,6 +22,8 @@ import (
 	"net"
 	"sync/atomic"
 	"time"
+
+	"github.com/rs/zerolog/log"
 )
 
 // Tag is a dimension of a measurement (a Prometheus label, an OTel attribute, a
@@ -31,8 +33,17 @@ type Tag struct{ Key, Value string }
 // T makes a Tag.
 func T(key, value string) Tag { return Tag{Key: key, Value: value} }
 
-// Count adds n to a counter.
+// Count adds n to a counter. Counters only go up (Prometheus and OTel reject a
+// decrease), so a negative n is dropped, with one warning per process; use Gauge for
+// a value that goes down.
 func Count(name string, n int64, tags ...Tag) {
+	if n < 0 {
+		if !warnedNegative.Swap(true) {
+			log.Warn().Str("metric", name).Int64("value", n).
+				Msg("Dropping negative counter increment: counters only go up, use a gauge")
+		}
+		return
+	}
 	for _, s := range *current.Load() {
 		s.count(name, n, tags)
 	}
@@ -81,12 +92,16 @@ type sink interface {
 
 var current atomic.Pointer[[]sink]
 
+// warnedNegative is set once a negative Count has been reported.
+var warnedNegative atomic.Bool
+
 func init() { current.Store(&[]sink{}) }
 
 // Running is the set of backends Start enabled.
 type Running struct {
-	sinks []sink
-	prom  *prometheusSink
+	sinks  []sink
+	prom   *prometheusSink
+	closed atomic.Bool
 }
 
 // Start enables the backends cfg names, in parallel, and makes them current. It fails
@@ -128,13 +143,15 @@ func (r *Running) PrometheusAddr() net.Addr {
 	return r.prom.addr()
 }
 
-// Close stops recording, flushes buffered measurements (StatsD, OTLP) and stops the
-// Prometheus server. ctx bounds how long flushing may take.
+// Close stops recording (unless a later Start replaced these backends), flushes
+// buffered measurements (StatsD, OTLP) and stops the Prometheus server. Closing twice
+// does nothing. ctx bounds how long flushing may take.
 func (r *Running) Close(ctx context.Context) error {
-	if r == nil {
+	if r == nil || r.closed.Swap(true) {
 		return nil
 	}
-	current.Store(&[]sink{})
+	// Only if still current: a later Start may have replaced these backends.
+	current.CompareAndSwap(&r.sinks, &[]sink{})
 	return r.closeSinks(ctx)
 }
 

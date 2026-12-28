@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rs/zerolog/log"
 )
 
 const (
@@ -24,8 +26,9 @@ type statsdSink struct {
 	prefix string
 	conn   net.Conn
 
-	mu  sync.Mutex
-	buf []byte
+	mu         sync.Mutex
+	buf        []byte
+	warnedLong bool // a too-long line was dropped and reported
 
 	done chan struct{}
 	wg   sync.WaitGroup
@@ -93,6 +96,16 @@ func (s *statsdSink) write(name, value, kind string, tags []Tag) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A packet can only be split between lines, so a line that can't fit in one is
+	// dropped rather than sent as a datagram the network may refuse.
+	if line.Len() > statsdMaxPacket {
+		if !s.warnedLong {
+			s.warnedLong = true
+			log.Warn().Str("metric", name[:min(len(name), 64)]).Int("bytes", line.Len()).
+				Msg("Dropping StatsD measurement too long for one packet")
+		}
+		return
+	}
 	if len(s.buf) > 0 && len(s.buf)+1+line.Len() > statsdMaxPacket {
 		s.flushLocked()
 	}
