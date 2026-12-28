@@ -37,6 +37,10 @@ func T(key, value string) Tag { return Tag{Key: key, Value: value} }
 // decrease), so a negative n is dropped, with one warning per process; use Gauge for
 // a value that goes down.
 func Count(name string, n int64, tags ...Tag) {
+	sinks := *current.Load()
+	if len(sinks) == 0 {
+		return
+	}
 	if n < 0 {
 		if !warnedNegative.Swap(true) {
 			log.Warn().Str("metric", name).Int64("value", n).
@@ -44,7 +48,7 @@ func Count(name string, n int64, tags ...Tag) {
 		}
 		return
 	}
-	for _, s := range *current.Load() {
+	for _, s := range sinks {
 		s.count(name, n, tags)
 	}
 }

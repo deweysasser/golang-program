@@ -137,8 +137,13 @@ func (s *prometheusSink) metric(name, kind string, tags []Tag) (*promMetric, []s
 	return m, values
 }
 
+// close stops the server gracefully, or at once if ctx ends first: either way the
+// listener is closed when close returns.
 func (s *prometheusSink) close(ctx context.Context) error {
-	return s.server.Shutdown(ctx)
+	if err := s.server.Shutdown(ctx); err != nil {
+		return errors.Join(err, s.server.Close())
+	}
+	return nil
 }
 
 // promName maps a name to Prometheus' [a-zA-Z_:][a-zA-Z0-9_:]*.

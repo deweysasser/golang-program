@@ -208,6 +208,29 @@ func TestPrometheus_Close_StopsServing(t *testing.T) {
 	assert.ErrorIs(t, err, net.ErrClosed)
 }
 
+func TestPrometheus_Close_DropsConnectionsWhenContextEnds(t *testing.T) {
+	r, err := Start(context.Background(), Config{Prometheus: "127.0.0.1:0"})
+	require.NoError(t, err)
+	conn, err := net.Dial("tcp", r.PrometheusAddr().String())
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	_, err = conn.Write([]byte("GET /metrics HTTP/1.1\r\n")) // a request still arriving
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.Error(t, r.Close(ctx))
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
+	_, err = conn.Read(make([]byte, 1))
+	assert.ErrorIs(t, err, io.EOF, "the server must close the connection")
+}
+
+func TestCount_SilentWhenOff(t *testing.T) {
+	warnedNegative.Store(false)
+	Count("hits", -1) // no backends: must not warn or use up the one warning
+	assert.False(t, warnedNegative.Load())
+}
+
 func TestOTLP_FlushesOnClose(t *testing.T) {
 	url, bodies := otlpCollector(t)
 	r, err := Start(context.Background(), Config{Prefix: "app", Version: "v1.2.3", OTLP: url})
