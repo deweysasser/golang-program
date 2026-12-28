@@ -3,6 +3,7 @@ package stats
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -221,8 +222,11 @@ func TestPrometheus_Close_DropsConnectionsWhenContextEnds(t *testing.T) {
 	cancel()
 	assert.Error(t, r.Close(ctx))
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
+	// Closed shows as EOF or a reset (the server had unread input); a timeout means open.
 	_, err = conn.Read(make([]byte, 1))
-	assert.ErrorIs(t, err, io.EOF, "the server must close the connection")
+	require.Error(t, err)
+	var netErr net.Error
+	assert.False(t, errors.As(err, &netErr) && netErr.Timeout(), "the server must close the connection")
 }
 
 func TestCount_SilentWhenOff(t *testing.T) {
