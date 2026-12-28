@@ -95,6 +95,14 @@ if [ -f .gitignore ]; then
     fi
 fi
 
+# Keep the binary out of the Docker build context under its new name too.
+if [ -f .dockerignore ]; then
+    if grep -q "^/${OLD_NAME}$" .dockerignore; then
+        sed -i "s|^/${OLD_NAME}$|/${NEW_NAME}|" .dockerignore
+        echo "  updated .dockerignore: /${OLD_NAME} -> /${NEW_NAME}"
+    fi
+fi
+
 # Update README.md heading if it still has the default name.
 if [ -f README.md ]; then
     if head -1 README.md | grep -q "^# golang-program$"; then
