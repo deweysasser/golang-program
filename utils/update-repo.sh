@@ -25,7 +25,7 @@ get_module_from_origin() {
     url="${url#https://}"                      # strip https://
     url="${url#http://}"                       # strip http://
     url="${url#ssh://}"                        # strip ssh://
-    url="${url#git@}"                          # strip git@ (SSH shorthand)
+    url="${url#*@}"                            # strip user[:token]@ so credentials never reach the files
     url="${url/://}"                           # convert first : to / (git@host:user/repo)
 
     echo "$url"
@@ -35,6 +35,11 @@ if [ $# -ge 1 ]; then
     NEW_MODULE="$1"
 else
     NEW_MODULE=$(get_module_from_origin)
+fi
+
+if [[ ! "$NEW_MODULE" =~ ^[A-Za-z0-9.-]+(/[A-Za-z0-9._-]+)+$ ]]; then
+    echo "Error: '$NEW_MODULE' is not a module path like github.com/user/repo." >&2
+    exit 1
 fi
 
 if [ "$NEW_MODULE" = "$OLD_MODULE" ]; then
@@ -87,6 +92,14 @@ if [ -f .gitignore ]; then
     if grep -q "^${OLD_NAME}$" .gitignore; then
         sed -i "s|^${OLD_NAME}$|${NEW_NAME}|" .gitignore
         echo "  updated .gitignore: ${OLD_NAME} -> ${NEW_NAME}"
+    fi
+fi
+
+# Keep the binary out of the Docker build context under its new name too.
+if [ -f .dockerignore ]; then
+    if grep -q "^/${OLD_NAME}$" .dockerignore; then
+        sed -i "s|^/${OLD_NAME}$|/${NEW_NAME}|" .dockerignore
+        echo "  updated .dockerignore: /${OLD_NAME} -> /${NEW_NAME}"
     fi
 fi
 

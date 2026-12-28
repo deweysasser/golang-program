@@ -37,4 +37,10 @@ else
     fi
 fi
 
+# Tag names can contain shell metacharacters; refuse anything outside semver's characters.
+if [[ ! "$out" =~ ^v?[0-9A-Za-z.+-]+$ ]]; then
+    echo "version.sh: refusing unsafe version string derived from git: $out" >&2
+    exit 1
+fi
+
 echo "$out"

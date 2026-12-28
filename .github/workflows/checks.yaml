@@ -1,0 +1,63 @@
+# Lint and tests on every platform. Build and Release call this, and nothing is
+# published unless it passes. Run it on demand from the Actions tab.
+on:
+  # Pull requests from forks, whose pushes don't run Build here. A same-repo branch
+  # is already checked by Build on push, so its PR run skips every job (see `if:`).
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+name: Checks
+
+permissions:
+  contents: read
+
+# Actions are pinned by commit SHA (tags can be moved); the comment gives the version.
+jobs:
+  lint:
+    name: Lint and build
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::not gofmt-clean: $unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: make vet
+
+      - name: Build
+        run: make
+
+  test:
+    name: Test (${{ matrix.os }})
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: go test ./...
