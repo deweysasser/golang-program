@@ -221,6 +221,7 @@ put untrusted data in field values, which are quoted.
 
 Record metrics with the `stats` package. Every backend that is on receives every measurement;
 with none on, the calls do nothing.
+Counters only go up: a negative `Count` is dropped with a warning (use a gauge).
 
 ```go
 stats.Count("jobs.done", 1, stats.T("queue", q))
