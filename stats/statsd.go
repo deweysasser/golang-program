@@ -17,6 +17,9 @@ const (
 	statsdMaxPacket = 1432
 	// statsdFlushInterval bounds how long a measurement waits in the buffer.
 	statsdFlushInterval = time.Second
+	// statsdDialTimeout bounds resolving the StatsD host, so a stalled DNS lookup
+	// can't hold up the program's start.
+	statsdDialTimeout = 5 * time.Second
 )
 
 // statsdSink buffers StatsD lines and sends them over UDP when the buffer is full,
@@ -34,8 +37,10 @@ type statsdSink struct {
 	wg   sync.WaitGroup
 }
 
-func newStatsD(addr, prefix string) (*statsdSink, error) {
-	conn, err := net.Dial("udp", addr)
+// newStatsD resolves addr and connects (UDP has no handshake). ctx, and
+// statsdDialTimeout, bound the lookup.
+func newStatsD(ctx context.Context, addr, prefix string) (*statsdSink, error) {
+	conn, err := (&net.Dialer{Timeout: statsdDialTimeout}).DialContext(ctx, "udp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("statsd: %w", err)
 	}
